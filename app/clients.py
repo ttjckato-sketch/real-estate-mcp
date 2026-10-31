@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import json
+import math
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -34,6 +36,14 @@ from .security import redact_text
 
 
 TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
+
+REINFOLIB_TILE_ENDPOINTS = {
+    "XKT001", "XKT002", "XKT003", "XKT004", "XKT005", "XKT006", "XKT007",
+    "XKT010", "XKT011", "XKT013", "XKT014", "XKT015", "XKT016", "XKT017",
+    "XKT018", "XKT019", "XKT020", "XKT021", "XKT022", "XKT023", "XKT024",
+    "XKT025", "XKT026", "XKT027", "XKT028", "XKT029", "XKT030", "XKT031",
+    "XGT001", "XST001", "XNT001",
+}
 
 
 class UpstreamError(RuntimeError):
@@ -139,26 +149,47 @@ def _request_bytes(
         raise UpstreamError(service, None, f"{service} network request failed") from exc
 
 
-def reinfolib(endpoint: str, params: dict[str, Any]) -> dict[str, Any]:
+def latlon_to_tile(latitude: float, longitude: float, z: int) -> tuple[int, int]:
+    latitude_rad = math.radians(latitude)
+    scale = 2**z
+    x = math.floor((longitude + 180.0) / 360.0 * scale)
+    y = math.floor((1.0 - math.log(math.tan(latitude_rad) + 1.0 / math.cos(latitude_rad)) / math.pi) / 2.0 * scale)
+    return x, y
+
+
+def reinfolib(endpoint: str, params: dict[str, Any]) -> Any:
     key = get("REINFOLIB_API_KEY")
     if not key:
         raise UpstreamError("reinfolib", None, "REINFOLIB_API_KEY is not configured")
     base = _validate_endpoint(get("REINFOLIB_BASE_URL", DEFAULT_REINFOLIB_BASE), "reinfolib")
     endpoint_id = endpoint.strip().upper()
-    if not endpoint_id or not endpoint_id.replace("_", "").isalnum():
+    allowed = {"XIT001", "XIT002", "XCT001", "XPT001", "XPT002", *REINFOLIB_TILE_ENDPOINTS}
+    if endpoint_id not in allowed:
         raise UpstreamError("reinfolib", None, "invalid MLIT endpoint")
     headers = {
         "Ocp-Apim-Subscription-Key": key,
         "Accept": "application/json",
         "User-Agent": "real-estate-mcp/2.0",
     }
-    value = _request_json(
-        "reinfolib",
-        "GET",
-        f"{base}/{endpoint_id}",
-        params=params,
-        headers=headers,
-    )
+    if endpoint_id == "XCT001":
+        raw = _request_bytes("reinfolib", "GET", f"{base}/{endpoint_id}", params=params, headers=headers)
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        try:
+            value: Any = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise UpstreamError("reinfolib", None, "MLIT returned invalid JSON") from exc
+        if not isinstance(value, list):
+            raise UpstreamError("reinfolib", None, "MLIT returned an unexpected appraisal response shape")
+        return value
+    else:
+        value = _request_json(
+            "reinfolib",
+            "GET",
+            f"{base}/{endpoint_id}",
+            params=params,
+            headers=headers,
+        )
     if not isinstance(value, dict):
         raise UpstreamError("reinfolib", None, "MLIT returned an unexpected response shape")
     return value

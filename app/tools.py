@@ -23,9 +23,11 @@ from .clients import (
     japanpost_address_search,
     japanpost_postal_lookup,
     kkj_search_procurements,
+    UpstreamError,
     nta,
     plateau_city_info,
     plateau_search,
+    latlon_to_tile,
     reinfolib,
     yahoo_geocode,
     yahoo_local_search,
@@ -64,6 +66,105 @@ class TransactionsInput(ToolInput):
         if not any((self.city, self.area, self.station)):
             raise ValueError("one of city, area, station is required")
         return self
+
+
+REINFOLIB_TILE_DATASETS = {
+    "XKT001": "都市計画区域・区域区分",
+    "XKT002": "用途地域",
+    "XKT003": "立地適正化計画",
+    "XKT004": "小学校区",
+    "XKT005": "中学校区",
+    "XKT006": "学校",
+    "XKT007": "保育園・幼稚園等",
+    "XKT010": "医療機関",
+    "XKT011": "福祉施設",
+    "XKT013": "将来推計人口250mメッシュ",
+    "XKT014": "防火・準防火地域",
+    "XKT015": "駅別乗降客数",
+    "XKT016": "災害危険区域",
+    "XKT017": "図書館",
+    "XKT018": "市区町村役場及び集会施設等",
+    "XKT019": "自然公園地域",
+    "XKT020": "大規模盛土造成地",
+    "XKT021": "地すべり防止地区",
+    "XKT022": "急傾斜地崩壊危険区域",
+    "XKT023": "地区計画",
+    "XKT024": "高度利用地区",
+    "XKT025": "液状化発生傾向図",
+    "XKT026": "洪水浸水想定区域",
+    "XKT027": "高潮浸水想定区域",
+    "XKT028": "津波浸水想定",
+    "XKT029": "土砂災害警戒区域",
+    "XKT030": "都市計画道路",
+    "XKT031": "人口集中地区",
+    "XGT001": "指定緊急避難場所",
+    "XST001": "災害履歴",
+    "XNT001": "特別注視区域",
+}
+
+
+class AppraisalReportsInput(ToolInput):
+    year: int = Field(description="Appraisal report year (2022-2026).", ge=2022, le=2026)
+    area: str = Field(description="Two-digit Japanese prefecture code.", pattern=r"^[0-9]{2}$")
+    division: Literal["00", "03", "05", "07", "09", "10", "13", "20"] = Field(
+        description="Use classification: 00 residential, 03 prospective residential, 05 commercial, 07 quasi-industrial, 09 industrial, 10 residential in urbanization control area, 13 current woodland, or 20 woodland."
+    )
+
+    @field_validator("area", mode="before")
+    @classmethod
+    def normalize_area(cls, value: Any) -> Any:
+        if isinstance(value, int):
+            return f"{value:02d}"
+        return value
+
+
+class ReinfolibTileInput(ToolInput):
+    z: int = Field(description="Web Mercator zoom level.", ge=11, le=15)
+    x: int | None = Field(default=None, description="Tile X coordinate.", ge=0)
+    y: int | None = Field(default=None, description="Tile Y coordinate.", ge=0)
+    latitude: float | None = Field(default=None, description="WGS84 latitude.", ge=-90, le=90)
+    longitude: float | None = Field(default=None, description="WGS84 longitude.", ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def require_tile(self) -> "ReinfolibTileInput":
+        if self.x is not None and self.y is not None:
+            return self
+        if self.x is not None or self.y is not None:
+            raise ValueError("x and y must be provided together")
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together")
+        if self.latitude is None or self.longitude is None:
+            raise ValueError("provide x/y or latitude/longitude")
+        return self
+
+
+class PricePointsInput(ReinfolibTileInput):
+    from_period: str = Field(alias="from", description="Start period in YYYYQ format, for example 20231.", pattern=r"^\d{4}[1-4]$")
+    to_period: str = Field(alias="to", description="End period in YYYYQ format, for example 20234.", pattern=r"^\d{4}[1-4]$")
+    price_classification: Literal["01", "02"] | None = Field(default=None, description="01 for transaction prices or 02 for contract prices.")
+    land_type_code: str | None = Field(
+        default=None,
+        description="Comma-delimited land type codes selected from 01, 02, 07, 10, and 11.",
+        pattern=r"^(01|02|07|10|11)(,(01|02|07|10|11))*$",
+    )
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @model_validator(mode="after")
+    def require_period_order(self) -> "PricePointsInput":
+        if self.to_period < self.from_period:
+            raise ValueError("to must be greater than or equal to from")
+        return self
+
+
+class LandPricePointsInput(ReinfolibTileInput):
+    year: int | None = Field(default=None, description="Optional appraisal survey year in YYYY format.", ge=1900, le=2100)
+
+
+class TileDataInput(ReinfolibTileInput):
+    dataset: Literal[tuple(REINFOLIB_TILE_DATASETS.keys())] = Field(  # type: ignore[valid-type]
+        description="REINFO tile dataset code; Japanese dataset names are listed in the tool description."
+    )
 
 
 class NtaNameInput(ToolInput):
@@ -797,6 +898,34 @@ TOOLS = [
         },
         "annotations": ANN,
     },
+    {
+        "name": "reinfolib_appraisal_reports",
+        "title": "REINFO appraisal reports",
+        "description": "Search MLIT appraisal and assessment reports (XCT001) by year, prefecture, and use classification.",
+        "inputSchema": AppraisalReportsInput.model_json_schema(),
+        "annotations": ANN,
+    },
+    {
+        "name": "reinfolib_price_points",
+        "title": "REINFO transaction and contract price points",
+        "description": "Return transaction or contract price point GeoJSON (XPT001) for a Web Mercator tile or coordinates.",
+        "inputSchema": PricePointsInput.model_json_schema(),
+        "annotations": ANN,
+    },
+    {
+        "name": "reinfolib_land_price_points",
+        "title": "REINFO published land price points",
+        "description": "Return published land price and land survey point GeoJSON (XPT002) for a Web Mercator tile or coordinates.",
+        "inputSchema": LandPricePointsInput.model_json_schema(),
+        "annotations": ANN,
+    },
+    {
+        "name": "reinfolib_tile_data",
+        "title": "REINFO tile dataset",
+        "description": "Return one GeoJSON tile dataset. Codes: " + "; ".join(f"{code} {name}" for code, name in REINFOLIB_TILE_DATASETS.items()) + ".",
+        "inputSchema": TileDataInput.model_json_schema(),
+        "annotations": ANN,
+    },
 ]
 
 
@@ -804,6 +933,10 @@ INPUT_MODELS: dict[str, Type[ToolInput]] = {
     "health": EmptyInput,
     "reinfolib_municipalities": AreaInput,
     "reinfolib_transactions": TransactionsInput,
+    "reinfolib_appraisal_reports": AppraisalReportsInput,
+    "reinfolib_price_points": PricePointsInput,
+    "reinfolib_land_price_points": LandPricePointsInput,
+    "reinfolib_tile_data": TileDataInput,
     "nta_search_name": NtaNameInput,
     "nta_lookup_numbers": NtaNumbersInput,
     "dobox_search_datasets": DoboxSearchInput,
@@ -886,6 +1019,20 @@ def _result_summary(value: Any) -> dict[str, Any]:
     if isinstance(value, list):
         return {"records": len(value), "field": "list"}
     return {"response": "received"}
+
+
+def _tile_response(endpoint: str, dataset_name: str, value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or not isinstance(value.get("features"), list):
+        raise UpstreamError("reinfolib", None, "MLIT returned an unexpected tile response")
+    features = value["features"]
+    return {
+        "dataset": endpoint,
+        "dataset_name": dataset_name,
+        "type": "FeatureCollection",
+        "totalFeatures": len(features),
+        "features": features[:100],
+        "truncated": len(features) > 100,
+    }
 
 
 def _health() -> dict[str, Any]:
@@ -1179,6 +1326,36 @@ def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 "language": "ja",
             },
         )
+    if name == "reinfolib_appraisal_reports":
+        item = value
+        assert isinstance(item, AppraisalReportsInput)
+        reports = reinfolib("XCT001", {"year": str(item.year), "area": item.area, "division": item.division})
+        records = reports
+        return {"count": len(records), "records": records[:10], "truncated": len(records) > 10}
+    if name == "reinfolib_price_points":
+        item = value
+        assert isinstance(item, PricePointsInput)
+        x, y = (item.x, item.y) if item.x is not None and item.y is not None else latlon_to_tile(item.latitude or 0.0, item.longitude or 0.0, item.z)
+        params: dict[str, Any] = {"z": item.z, "x": x, "y": y, "from": item.from_period, "to": item.to_period, "response_format": "geojson"}
+        if item.price_classification is not None:
+            params["price_classification"] = item.price_classification
+        if item.land_type_code is not None:
+            params["land_type_code"] = item.land_type_code
+        return _tile_response("XPT001", "取引価格・成約価格ポイント", reinfolib("XPT001", params))
+    if name == "reinfolib_land_price_points":
+        item = value
+        assert isinstance(item, LandPricePointsInput)
+        x, y = (item.x, item.y) if item.x is not None and item.y is not None else latlon_to_tile(item.latitude or 0.0, item.longitude or 0.0, item.z)
+        params = {"z": item.z, "x": x, "y": y, "response_format": "geojson"}
+        if item.year is not None:
+            params["year"] = str(item.year)
+        return _tile_response("XPT002", "地価公示・地価調査ポイント", reinfolib("XPT002", params))
+    if name == "reinfolib_tile_data":
+        item = value
+        assert isinstance(item, TileDataInput)
+        x, y = (item.x, item.y) if item.x is not None and item.y is not None else latlon_to_tile(item.latitude or 0.0, item.longitude or 0.0, item.z)
+        params = {"z": item.z, "x": x, "y": y, "response_format": "geojson"}
+        return _tile_response(item.dataset, REINFOLIB_TILE_DATASETS[item.dataset], reinfolib(item.dataset, params))
     if name == "nta_search_name":
         item = value
         assert isinstance(item, NtaNameInput)
