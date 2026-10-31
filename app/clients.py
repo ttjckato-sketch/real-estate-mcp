@@ -769,6 +769,237 @@ def gspace_get_resource(resource_id: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Public CKAN, MOJ parcel maps, and National Land Numerical Information
+# ---------------------------------------------------------------------------
+
+
+def _public_ckan_request(base: str, action: str, params: dict[str, Any]) -> dict[str, Any]:
+    endpoint = _validate_endpoint(base, "ckan")
+    value = _request_json(
+        "ckan",
+        "GET",
+        f"{endpoint}/{action.lstrip('/')}",
+        params=params,
+        headers={"Accept": "application/json", "User-Agent": "real-estate-mcp/3.0"},
+    )
+    if not isinstance(value, dict) or value.get("success") is not True:
+        raise UpstreamError("ckan", None, "CKAN returned an unexpected response shape")
+    result = value.get("result")
+    if not isinstance(result, dict):
+        raise UpstreamError("ckan", None, "CKAN response has no result object")
+    return result
+
+
+def ckan_package_show(base: str, package_id: str) -> dict[str, Any]:
+    return _public_ckan_request(base, "package_show", {"id": package_id})
+
+
+def ckan_package_search(base: str, query: str, rows: int) -> dict[str, Any]:
+    return _public_ckan_request(base, "package_search", {"q": query, "rows": rows})
+
+
+def fetch_text(url: str) -> str:
+    endpoint = _validate_endpoint(url, "ksj")
+    try:
+        with httpx.Client(timeout=httpx.Timeout(30.0), follow_redirects=True) as client:
+            response = client.get(endpoint, headers={"User-Agent": "real-estate-mcp/3.0"})
+        _raise_http_error(response, "ksj")
+        return response.text
+    except UpstreamError:
+        raise
+    except httpx.TimeoutException as exc:
+        raise UpstreamError("ksj", None, "ksj request timed out") from exc
+    except httpx.RequestError as exc:
+        raise UpstreamError("ksj", None, "ksj network request failed") from exc
+
+
+def _resource_filename(resource: dict[str, Any]) -> str:
+    value = resource.get("name")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    url = resource.get("url")
+    if isinstance(url, str):
+        return url.rsplit("/", 1)[-1]
+    return ""
+
+
+def _resource_year(filename: str) -> int | None:
+    match = re.search(r"(?<!\d)(\d{4})(?=(?:\.zip)?[^0-9]*$)", filename)
+    return int(match.group(1)) if match else None
+
+
+def _size_payload(resource: dict[str, Any], filename: str) -> dict[str, Any]:
+    raw_size = resource.get("size")
+    size = raw_size if isinstance(raw_size, int) and raw_size >= 0 else 0
+    return {
+        "filename": filename,
+        "size_bytes": size,
+        "size_mb": round(size / 1000000, 1),
+        "url": resource.get("url") if isinstance(resource.get("url"), str) else "",
+        "year": _resource_year(filename),
+    }
+
+
+def _package_zip_resources(package: dict[str, Any], *, include_format: bool = False) -> list[dict[str, Any]]:
+    resources = package.get("resources") if isinstance(package.get("resources"), list) else []
+    output: list[dict[str, Any]] = []
+    for resource in resources:
+        if not isinstance(resource, dict):
+            continue
+        filename = _resource_filename(resource)
+        if include_format:
+            if filename.lower().endswith(".pdf"):
+                continue
+        elif not filename.lower().endswith(".zip"):
+            continue
+        item = _size_payload(resource, filename)
+        if include_format:
+            item["format"] = resource.get("format") if isinstance(resource.get("format"), str) else ""
+        output.append(item)
+    return output
+
+
+def _package_year(package: dict[str, Any]) -> int:
+    package_name = package.get("name") if isinstance(package.get("name"), str) else ""
+    match = re.match(r"houmusyouchizu-(\d{4})(?:-|$)", package_name)
+    return int(match.group(1)) if match else 0
+
+
+def moj_parcel_datasets(city_code: str | None, query: str | None) -> dict[str, Any]:
+    search_query = f'"{query}" 登記所備付地図' if query else "登記所備付地図"
+    search = ckan_package_search("https://www.geospatial.jp/ckan/api/3/action", search_query, 10)
+    packages = search.get("results") if isinstance(search.get("results"), list) else []
+    candidates = [
+        package for package in packages
+        if isinstance(package, dict) and isinstance(package.get("name"), str)
+        and package["name"].startswith("houmusyouchizu-")
+    ]
+    if city_code:
+        matching = []
+        for package in candidates:
+            resources = package.get("resources") if isinstance(package.get("resources"), list) else []
+            if any(
+                isinstance(resource, dict)
+                and _resource_filename(resource).startswith(city_code)
+                and _resource_filename(resource).lower().endswith(".zip")
+                for resource in resources
+            ):
+                matching.append(package)
+        candidates = matching
+    original_package = max(candidates, key=_package_year, default=None)
+    original = None
+    if original_package is not None:
+        original = {
+            "dataset_name": original_package.get("name") if isinstance(original_package.get("name"), str) else "",
+            "page_url": "https://www.geospatial.jp/ckan/dataset/" + str(original_package.get("name", "")),
+            "resources": _package_zip_resources(original_package),
+        }
+
+    resolved_city_code = city_code
+    if resolved_city_code is None and original_package is not None:
+        resources = original_package.get("resources") if isinstance(original_package.get("resources"), list) else []
+        for resource in resources:
+            if not isinstance(resource, dict):
+                continue
+            filename = _resource_filename(resource)
+            if filename[:5].isdigit() and filename.lower().endswith(".zip"):
+                resolved_city_code = filename[:5]
+                break
+
+    converted = None
+    if resolved_city_code:
+        try:
+            converted_package = ckan_package_show(
+                "https://www.geospatial.jp/ckan/api/3/action",
+                f"aigid-moj-{resolved_city_code}",
+            )
+            converted = {
+                "dataset_name": converted_package.get("name") if isinstance(converted_package.get("name"), str) else "",
+                "page_url": "https://www.geospatial.jp/ckan/dataset/" + str(converted_package.get("name", "")),
+                "resources": _package_zip_resources(converted_package, include_format=True),
+            }
+        except UpstreamError as exc:
+            if exc.status not in {404, 400}:
+                raise
+
+    title = original_package.get("title") if original_package and isinstance(original_package.get("title"), str) else None
+    city_name = None
+    if title:
+        parenthesized = re.search(r"[（(]([^（）()]+)[)）]", title)
+        city_name = parenthesized.group(1) if parenthesized else title
+        city_name = parenthesized.group(1)
+    return {
+        "city_code": resolved_city_code,
+        "city_name": city_name,
+        "original": original,
+        "converted": converted,
+        "notes": [
+            "原典XMLは全筆を含むが、座標を持たない公図（地図に準ずる図面）も含む",
+            "変換版（GeoJSON/SHP）は公共座標を持つ筆のみ",
+            "ファイルが大きいため、ダウンロードと解析はPC側で行うこと",
+        ],
+    }
+
+
+KSJ_DATASETS: tuple[dict[str, str], ...] = (
+    {"code": "N03", "name": "行政区域", "category": "行政・境界", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html", "note": "市区町村界ポリゴン。全国一括と都道府県別ファイルあり"},
+    {"code": "N02", "name": "鉄道", "category": "交通", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html", "note": "駅ポイントと鉄道路線ライン。年版の全国一括のみ"},
+    {"code": "P11", "name": "バス停留所", "category": "交通", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P11-2022.html", "note": "バス停ポイント。GML版とSHP版あり、全国一括のみ"},
+    {"code": "P12", "name": "観光資源", "category": "地域資源", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P12-2014.html", "note": "観光資源ポイント。全国一括のみ"},
+    {"code": "L03-a", "name": "土地利用細分メッシュ", "category": "土地利用", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-a-2021.html", "note": "100mメッシュ単位の土地利用。ファイル数が非常に多い"},
+    {"code": "L03-b", "name": "土地利用細分メッシュ（L03-b系）", "category": "土地利用", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b-2021.html", "note": "メッシュ単位の土地利用（L03-b系）。ファイル数が非常に多い"},
+    {"code": "W05", "name": "河川", "category": "水・地形", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W05.html", "note": "河川ライン。ファイル名の _NN は都道府県ではなく河川コード系の区分"},
+    {"code": "W07", "name": "流域メッシュ", "category": "水・地形", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W07.html", "note": "流域メッシュ。メッシュコード付きファイル名"},
+    {"code": "A09", "name": "都市地域", "category": "都市計画", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A09.html", "note": "都市計画区域・用途地域等の原典データ（reinfolib XKT001/XKT002 と同源）"},
+    {"code": "A10", "name": "自然公園地域", "category": "法制・規制", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A10-2015.html", "note": "自然公園地域（reinfolib XKT019 と同源）"},
+    {"code": "C02", "name": "港湾", "category": "交通・インフラ", "datalist_url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-C02-2014.html", "note": "港湾データ。ファイル数は少ない"},
+)
+
+
+def ksj_datasets(category: str | None) -> dict[str, Any]:
+    needle = category or ""
+    datasets = [item for item in KSJ_DATASETS if needle in item["category"]]
+    return {"total": len(datasets), "datasets": datasets}
+
+
+def ksj_download_links(code: str, pref_code: str | None, year: int | None) -> dict[str, Any]:
+    entry = next((item for item in KSJ_DATASETS if item["code"] == code), None)
+    if entry is None:
+        raise UpstreamError("ksj", None, f"unknown KSJ code: {code}")
+    html = fetch_text(entry["datalist_url"])
+    matches = re.findall(r"DownLd\('([^']*)',\s*'([^']*)',\s*'([^']*)'\)", html)
+    if not matches:
+        raise UpstreamError("ksj", 200, "no KSJ download links found")
+    all_links = []
+    for size_label, filename, path in matches:
+        if path.startswith("/ksj/"):
+            url = "https://nlftp.mlit.go.jp" + path
+        elif path.startswith("../data/"):
+            url = "https://nlftp.mlit.go.jp/ksj/gml/data/" + path.removeprefix("../data/")
+        elif path.startswith("data/"):
+            url = "https://nlftp.mlit.go.jp/ksj/gml/" + path
+        else:
+            raise UpstreamError("ksj", 200, f"unsupported KSJ download path: {path}")
+        all_links.append({"size_label": size_label, "filename": filename, "url": url})
+    links = all_links
+    if pref_code:
+        suffix = f"_{pref_code}_GML.zip"
+        links = [item for item in links if f"_{pref_code}_" in item["filename"] or item["filename"].endswith(suffix)]
+    if year is not None:
+        target = str(year)
+        links = [item for item in links if target in item["filename"]]
+    truncated = len(links) > 100
+    return {
+        "code": code,
+        "name": entry["name"],
+        "total": len(all_links),
+        "returned": min(len(links), 100),
+        "truncated": truncated,
+        "links": links[:100],
+    }
+
+
+# ---------------------------------------------------------------------------
 # Yahoo! JAPAN YOLP
 # ---------------------------------------------------------------------------
 

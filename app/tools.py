@@ -18,6 +18,9 @@ from .clients import (
     gspace_get_dataset,
     gspace_get_resource,
     gspace_search_datasets,
+    ksj_datasets,
+    ksj_download_links,
+    moj_parcel_datasets,
     jshis_ground_info,
     jshis_hazard,
     japanpost_address_search,
@@ -410,6 +413,27 @@ class KkjSearchInput(ToolInput):
         if not any((self.keyword, self.project_name, self.organization_name, self.prefecture_code)):
             raise ValueError("one of keyword, project_name, organization_name, or prefecture_code is required")
         return self
+
+
+class MojParcelDatasetsInput(ToolInput):
+    city_code: str | None = Field(default=None, description="Five-digit municipality code, for example 34207.", pattern=r"^[0-9]{5}$")
+    query: str | None = Field(default=None, description="Municipality or package name keyword.", min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def require_selector(self) -> "MojParcelDatasetsInput":
+        if not any((self.city_code, self.query)):
+            raise ValueError("one of city_code or query is required")
+        return self
+
+
+class KsjDatasetsInput(ToolInput):
+    category: str | None = Field(default=None, description="Optional category substring.", min_length=1, max_length=100)
+
+
+class KsjDownloadLinksInput(ToolInput):
+    code: str = Field(description="KSJ dataset code.", pattern=r"^(N03|N02|P11|P12|L03-a|L03-b|W05|W06|W07|A09|A10|C02)$")
+    pref_code: str | None = Field(default=None, description="Optional two-digit prefecture code.", pattern=r"^[0-9]{2}$")
+    year: int | None = Field(default=None, description="Optional four-digit year.", ge=1000, le=9999)
 
 
 ANN = {
@@ -926,6 +950,27 @@ TOOLS = [
         "inputSchema": TileDataInput.model_json_schema(),
         "annotations": ANN,
     },
+    {
+        "name": "moj_parcel_datasets",
+        "title": "MOJ parcel map datasets",
+        "description": "Identify original and converted 登記所備付地図 datasets for a municipality and return exact download URLs and sizes without downloading map data.",
+        "inputSchema": MojParcelDatasetsInput.model_json_schema(),
+        "annotations": ANN,
+    },
+    {
+        "name": "ksj_datasets",
+        "title": "KSJ dataset catalog",
+        "description": "Return the supported National Land Numerical Information dataset catalog without upstream access.",
+        "inputSchema": KsjDatasetsInput.model_json_schema(),
+        "annotations": ANN,
+    },
+    {
+        "name": "ksj_download_links",
+        "title": "KSJ download links",
+        "description": "Parse one KSJ datalist page and return exact download URLs, with optional prefecture and year filters.",
+        "inputSchema": KsjDownloadLinksInput.model_json_schema(),
+        "annotations": ANN,
+    },
 ]
 
 
@@ -963,6 +1008,9 @@ INPUT_MODELS: dict[str, Type[ToolInput]] = {
     "gsi_distance": GsiDistanceInput,
     "gsi_coordinate_convert": GsiCoordinateInput,
     "kkj_search_procurements": KkjSearchInput,
+    "moj_parcel_datasets": MojParcelDatasetsInput,
+    "ksj_datasets": KsjDatasetsInput,
+    "ksj_download_links": KsjDownloadLinksInput,
 }
 
 
@@ -1528,4 +1576,16 @@ def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             deadline_to=item.deadline_to,
             limit=item.limit,
         )
+    if name == "moj_parcel_datasets":
+        item = value
+        assert isinstance(item, MojParcelDatasetsInput)
+        return moj_parcel_datasets(item.city_code, item.query)
+    if name == "ksj_datasets":
+        item = value
+        assert isinstance(item, KsjDatasetsInput)
+        return ksj_datasets(item.category)
+    if name == "ksj_download_links":
+        item = value
+        assert isinstance(item, KsjDownloadLinksInput)
+        return ksj_download_links(item.code, item.pref_code, item.year)
     raise KeyError(name)

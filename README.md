@@ -51,7 +51,7 @@ YAHOO_CLIENT_ID
 
 ## MCPツール
 
-既存8ツールは名前と互換性を維持し、e-Stat以降の21ツールと不動産情報ライブラリ拡張4ツールを追加しています（合計33ツール）。
+既存8ツールは名前と互換性を維持し、e-Stat以降の21ツール、不動産情報ライブラリ拡張4ツール、法務省地図・国土数値情報拡張3ツールを追加しています（合計36ツール）。
 
 1. `health`
 2. `reinfolib_municipalities`
@@ -86,6 +86,9 @@ YAHOO_CLIENT_ID
 31. `reinfolib_price_points`
 32. `reinfolib_land_price_points`
 33. `reinfolib_tile_data`
+34. `moj_parcel_datasets`
+35. `ksj_datasets`
+36. `ksj_download_links`
 
 e-Statの検索・データ応答、CKANメタデータ、外部API応答は上限を設けて要約し、巨大なレスポンスをMCPへそのまま返しません。`real_estate_research` は `reinfolib`、`nta`、`dobox`、`estat`、`japanpost`、`gspace`、`yahoo`、`jshis`、`plateau`、`gsi` を任意入力で実行し、各サービスの `ok` / `error` / `skipped` / `not_applicable` を分離します。官公需は物件調査とは性質が異なるため統合していません。
 

@@ -101,6 +101,6 @@ def test_tile_data_truncation_and_enum(monkeypatch: pytest.MonkeyPatch) -> None:
         call_tool("reinfolib_tile_data", {"dataset": "XXX999", "z": 14, "x": 1, "y": 2})
 
 
-def test_tool_definitions_total_33() -> None:
-    assert len(TOOLS) == 33
-    assert len(INPUT_MODELS) == 33
+def test_tool_definitions_total_36() -> None:
+    assert len(TOOLS) == 36
+    assert len(INPUT_MODELS) == 36
