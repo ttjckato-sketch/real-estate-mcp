@@ -158,7 +158,7 @@ class PricePointsInput(ReinfolibTileInput):
 
 
 class LandPricePointsInput(ReinfolibTileInput):
-    year: int | None = Field(default=None, description="Optional appraisal survey year in YYYY format.", ge=1900, le=2100)
+    year: int = Field(description="Required appraisal survey year in YYYY format.", ge=1995, le=2100)
 
 
 class TileDataInput(ReinfolibTileInput):
@@ -1347,8 +1347,7 @@ def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         assert isinstance(item, LandPricePointsInput)
         x, y = (item.x, item.y) if item.x is not None and item.y is not None else latlon_to_tile(item.latitude or 0.0, item.longitude or 0.0, item.z)
         params = {"z": item.z, "x": x, "y": y, "response_format": "geojson"}
-        if item.year is not None:
-            params["year"] = str(item.year)
+        params["year"] = str(item.year)
         return _tile_response("XPT002", "地価公示・地価調査ポイント", reinfolib("XPT002", params))
     if name == "reinfolib_tile_data":
         item = value

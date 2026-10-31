@@ -51,6 +51,34 @@ def test_appraisal_reports_validation_and_gzip(monkeypatch: pytest.MonkeyPatch) 
     assert captured["url"].endswith("/XCT001")
 
 
+def test_appraisal_reports_accepts_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = {"status": "OK", "data": [{"id": 1}]}
+
+    def fake_request_bytes(*args: Any, **kwargs: Any) -> bytes:
+        return gzip.compress(json.dumps(payload).encode())
+
+    monkeypatch.setenv("REINFOLIB_API_KEY", "test-key")
+    monkeypatch.setattr("app.clients._request_bytes", fake_request_bytes)
+    assert reinfolib("XCT001", {}) == [{"id": 1}]
+
+
+def test_land_price_points_requires_year(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError, match=r"\byear:"):
+        call_tool("reinfolib_land_price_points", {"z": 14, "x": 1, "y": 2})
+
+    captured: dict[str, Any] = {}
+
+    def fake_reinfolib(endpoint_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        captured["endpoint_id"] = endpoint_id
+        captured["params"] = params
+        return {"type": "FeatureCollection", "features": []}
+
+    monkeypatch.setattr("app.tools.reinfolib", fake_reinfolib)
+    call_tool("reinfolib_land_price_points", {"z": 14, "x": 1, "y": 2, "year": 2025})
+    assert captured["endpoint_id"] == "XPT002"
+    assert captured["params"]["year"] == "2025"
+
+
 def test_price_points_period_validation() -> None:
     args = {"z": 14, "x": 1, "y": 2, "from": "20231", "to": "202322"}
     with pytest.raises(ValueError, match=r"\bto:"):

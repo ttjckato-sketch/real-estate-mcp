@@ -179,6 +179,8 @@ def reinfolib(endpoint: str, params: dict[str, Any]) -> Any:
             value: Any = json.loads(raw)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise UpstreamError("reinfolib", None, "MLIT returned invalid JSON") from exc
+        if isinstance(value, dict) and isinstance(value.get("data"), list):
+            return value["data"]
         if not isinstance(value, list):
             raise UpstreamError("reinfolib", None, "MLIT returned an unexpected appraisal response shape")
         return value
