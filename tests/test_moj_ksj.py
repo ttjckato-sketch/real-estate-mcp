@@ -11,7 +11,7 @@ from app.tools import INPUT_MODELS, TOOLS, call_tool
 def original_package(name: str, filename: str, size: int) -> dict[str, Any]:
     return {
         "name": name,
-        "title": f"国土数値情報〈登記所備付地図データ〉（福山市） {name}",
+        "title": f"福山市（広島法務局福山支局）登記所備付地図データ {name}",
         "resources": [
             {"name": filename, "url": f"https://example.com/{filename}", "size": size},
             {"name": "summary.pdf", "url": "https://example.com/summary.pdf", "size": 123},
@@ -28,6 +28,10 @@ def converted_package() -> dict[str, Any]:
             {"name": "description.pdf", "format": "PDF", "size": 1000, "url": "https://example.com/description.pdf"},
         ],
     }
+
+
+def converted_titled_package() -> dict[str, Any]:
+    return converted_package() | {"title": "広島県-福山市"}
 
 
 def test_moj_selects_latest_and_includes_converted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,6 +89,31 @@ def test_moj_requires_selector_and_city_code_only(monkeypatch: pytest.MonkeyPatc
     assert result["city_code"] == "34207"
 
 
+def test_moj_city_code_resolves_name_from_converted_then_finds_original(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str, int]] = []
+    shown: list[str] = []
+
+    def fake_search(base: str, query: str, rows: int) -> dict[str, Any]:
+        calls.append((base, query, rows))
+        if query == '"福山市" 登記所備付地図':
+            return {"results": [original_package("houmusyouchizu-2026-1-1596", "34207-2404-2026.zip", 347211945)]}
+        return {"results": []}
+
+    def fake_show(base: str, package_id: str) -> dict[str, Any]:
+        shown.append(package_id)
+        assert package_id == "aigid-moj-34207"
+        return converted_titled_package()
+
+    monkeypatch.setattr("app.clients.ckan_package_search", fake_search)
+    monkeypatch.setattr("app.clients.ckan_package_show", fake_show)
+    result = call_tool("moj_parcel_datasets", {"city_code": "34207"})
+    assert calls == [("https://www.geospatial.jp/ckan/api/3/action", '"福山市" 登記所備付地図', 10)]
+    assert shown == ["aigid-moj-34207"]
+    assert result["city_code"] == "34207"
+    assert result["city_name"] == "福山市"
+    assert result["original"]["dataset_name"] == "houmusyouchizu-2026-1-1596"
+
+
 def test_moj_no_match_returns_empty_result(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, Any] = {}
 
@@ -120,12 +149,12 @@ def test_ksj_catalog_and_filters(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ksj_datasets("河川")["total"] == 0
 
     html = """<script>
-    DownLd('427MB','N03-20230101_GML.zip','../data/N03/N03-2023/N03-20230101_GML.zip');
-    DownLd('41.5MB','N03-20230101_34_GML.zip','../data/N03/N03-2023/N03-20230101_34_GML.zip');
-    DownLd('40MB','N03-20240101_34_GML.zip','../data/N03/N03-2024/N03-20240101_34_GML.zip');
-    DownLd('39MB','N03-20230101_34_GML-shp.zip','/ksj/gml/data/N03/N03-2023/N03-20230101_34_GML-shp.zip');
-    DownLd('1MB','N03-20230101_01_GML.zip','../data/N03/N03-2023/N03-20230101_01_GML.zip');
-    DownLd('2MB','N03-20230101_34_GML-alt.zip','data/N03/N03-2023/N03-20230101_34_GML-alt.zip');
+    DownLd('427MB','N03-20230101_GML.zip','../data/N03/N03-2023/N03-20230101_GML.zip' ,this);
+    DownLd('41.5MB','N03-20230101_34_GML.zip','../data/N03/N03-2023/N03-20230101_34_GML.zip' ,this);
+    DownLd('40MB','N03-20240101_34_GML.zip','../data/N03/N03-2024/N03-20240101_34_GML.zip' ,this);
+    DownLd('39MB','N03-20230101_34_GML-shp.zip','/ksj/gml/data/N03/N03-2023/N03-20230101_34_GML-shp.zip' ,this);
+    DownLd('1MB','N03-20230101_01_GML.zip','../data/N03/N03-2023/N03-20230101_01_GML.zip' ,this);
+    DownLd('2MB','N03-20230101_34_GML-alt.zip','data/N03/N03-2023/N03-20230101_34_GML-alt.zip' ,this);
     </script>"""
     monkeypatch.setattr("app.clients.fetch_text", lambda url: html)
     result = ksj_download_links("N03", "34", 2023)

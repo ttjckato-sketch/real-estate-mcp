@@ -865,10 +865,7 @@ def _package_year(package: dict[str, Any]) -> int:
     return int(match.group(1)) if match else 0
 
 
-def moj_parcel_datasets(city_code: str | None, query: str | None) -> dict[str, Any]:
-    search_query = f'"{query}" 登記所備付地図' if query else "登記所備付地図"
-    search = ckan_package_search("https://www.geospatial.jp/ckan/api/3/action", search_query, 10)
-    packages = search.get("results") if isinstance(search.get("results"), list) else []
+def _original_candidates(packages: Any, city_code: str | None) -> list[dict[str, Any]]:
     candidates = [
         package for package in packages
         if isinstance(package, dict) and isinstance(package.get("name"), str)
@@ -886,6 +883,78 @@ def moj_parcel_datasets(city_code: str | None, query: str | None) -> dict[str, A
             ):
                 matching.append(package)
         candidates = matching
+    return candidates
+
+
+def _converted_title_city_name(package: dict[str, Any] | None) -> str | None:
+    if package is None:
+        return None
+    title = package.get("title")
+    if not isinstance(title, str) or "-" not in title:
+        return None
+    city_name = title.rsplit("-", 1)[-1].strip()
+    return city_name or None
+
+
+def _original_title_city_name(package: dict[str, Any] | None) -> str | None:
+    if package is None:
+        return None
+    title = package.get("title")
+    if not isinstance(title, str):
+        return None
+    city_name = re.split(r"[（(]", title, maxsplit=1)[0].strip()
+    return city_name or None
+
+
+def _format_converted(package: dict[str, Any]) -> dict[str, Any]:
+    package_name = package.get("name")
+    return {
+        "dataset_name": package_name if isinstance(package_name, str) else "",
+        "page_url": "https://www.geospatial.jp/ckan/dataset/" + str(package_name or ""),
+        "resources": _package_zip_resources(package, include_format=True),
+    }
+
+
+def _fetch_converted(city_code: str) -> dict[str, Any]:
+    try:
+        return ckan_package_show(
+            "https://www.geospatial.jp/ckan/api/3/action",
+            f"aigid-moj-{city_code}",
+        )
+    except UpstreamError as exc:
+        if exc.status not in {404, 400}:
+            raise
+    return {}
+
+
+def moj_parcel_datasets(city_code: str | None, query: str | None) -> dict[str, Any]:
+    converted = None
+    city_name = None
+    converted_fetched = False
+    if city_code:
+        converted_package = _fetch_converted(city_code)
+        converted_fetched = True
+        if converted_package:
+            converted = _format_converted(converted_package)
+        city_name = _converted_title_city_name(converted_package)
+        if city_name:
+            search = ckan_package_search(
+                "https://www.geospatial.jp/ckan/api/3/action",
+                f'"{city_name}" 登記所備付地図',
+                10,
+            )
+        else:
+            search = ckan_package_search(
+                "https://www.geospatial.jp/ckan/api/3/action",
+                "登記所備付地図",
+                10,
+            )
+    else:
+        search_query = f'"{query}" 登記所備付地図'
+        search = ckan_package_search("https://www.geospatial.jp/ckan/api/3/action", search_query, 10)
+
+    packages = search.get("results") if isinstance(search.get("results"), list) else []
+    candidates = _original_candidates(packages, city_code)
     original_package = max(candidates, key=_package_year, default=None)
     original = None
     if original_package is not None:
@@ -906,28 +975,12 @@ def moj_parcel_datasets(city_code: str | None, query: str | None) -> dict[str, A
                 resolved_city_code = filename[:5]
                 break
 
-    converted = None
-    if resolved_city_code:
-        try:
-            converted_package = ckan_package_show(
-                "https://www.geospatial.jp/ckan/api/3/action",
-                f"aigid-moj-{resolved_city_code}",
-            )
-            converted = {
-                "dataset_name": converted_package.get("name") if isinstance(converted_package.get("name"), str) else "",
-                "page_url": "https://www.geospatial.jp/ckan/dataset/" + str(converted_package.get("name", "")),
-                "resources": _package_zip_resources(converted_package, include_format=True),
-            }
-        except UpstreamError as exc:
-            if exc.status not in {404, 400}:
-                raise
-
-    title = original_package.get("title") if original_package and isinstance(original_package.get("title"), str) else None
-    city_name = None
-    if title:
-        parenthesized = re.search(r"[（(]([^（）()]+)[)）]", title)
-        city_name = parenthesized.group(1) if parenthesized else title
-        city_name = parenthesized.group(1)
+    if resolved_city_code and not converted_fetched:
+        converted_package = _fetch_converted(resolved_city_code)
+        if converted_package:
+            converted = _format_converted(converted_package)
+    if city_name is None:
+        city_name = _original_title_city_name(original_package)
     return {
         "city_code": resolved_city_code,
         "city_name": city_name,
@@ -967,7 +1020,7 @@ def ksj_download_links(code: str, pref_code: str | None, year: int | None) -> di
     if entry is None:
         raise UpstreamError("ksj", None, f"unknown KSJ code: {code}")
     html = fetch_text(entry["datalist_url"])
-    matches = re.findall(r"DownLd\('([^']*)',\s*'([^']*)',\s*'([^']*)'\)", html)
+    matches = re.findall(r"DownLd\('([^']*)',\s*'([^']*)',\s*'([^']*)'\s*[,\)]", html)
     if not matches:
         raise UpstreamError("ksj", 200, "no KSJ download links found")
     all_links = []
