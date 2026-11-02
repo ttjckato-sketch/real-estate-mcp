@@ -1103,19 +1103,23 @@ def ekispert_station(
     if not api_key:
         raise UpstreamError("ekispert", None, "EKISPERT_API_KEY is not configured")
     base = _validate_endpoint(get("EKISPERT_BASE_URL", DEFAULT_EKISPERT_BASE), "ekispert")
+    params = {
+        "key": api_key,
+        "limit": limit,
+        "offset": offset,
+        "gcs": "wgs84",
+    }
+    if name is not None:
+        params["name"] = name
+    if code is not None:
+        params["code"] = code
+    if prefecture_code is not None:
+        params["prefectureCode"] = prefecture_code
     payload = _request_json(
         "ekispert",
         "GET",
         f"{base}/v1/json/station",
-        params={
-            "key": api_key,
-            "name": name,
-            "code": code,
-            "prefectureCode": prefecture_code,
-            "limit": limit,
-            "offset": offset,
-            "gcs": "wgs84",
-        },
+        params=params,
         headers={"Accept": "application/json", "User-Agent": "real-estate-mcp/4.0"},
     )
     _ekispert_error(payload)

@@ -67,6 +67,26 @@ def test_ekispert_station_normalizes_single_point(monkeypatch: pytest.MonkeyPatc
     assert result["stations"][0]["lat"] == 34.5
 
 
+def test_ekispert_station_name_only_excludes_empty_optional_params(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_request_json(*args: object, **kwargs: object) -> dict[str, object]:
+        captured.update({"url": args[2], "params": kwargs["params"]})
+        return {"ResultSet": {"Point": []}}
+
+    monkeypatch.setenv("EKISPERT_API_KEY", "dummy-key")
+    monkeypatch.setattr("app.clients._request_json", fake_request_json)
+    result = ekispert_station("福山")
+
+    params = captured["params"]
+    assert params["key"] == "dummy-key"
+    assert params["name"] == "福山"
+    assert params["gcs"] == "wgs84"
+    assert "code" not in params
+    assert "prefectureCode" not in params
+    assert result["count"] == 0
+
+
 def test_ekispert_station_error_is_represented_as_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_request_json(*args: object, **kwargs: object) -> dict[str, object]:
         return {"ResultSet": {"Error": {"code": "400", "Message": "invalid parameter"}}}
