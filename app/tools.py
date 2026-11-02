@@ -988,7 +988,7 @@ TOOLS = [
     {
         "name": "ekispert_station",
         "title": "Ekispert station search",
-        "description": "Search Ekispert stations by station name or station code, optionally filtered by prefecture, with WGS84 coordinates and line names.",
+        "description": "Search Ekispert stations by station name or station code, optionally filtered by prefecture, with WGS84 coordinates.",
         "inputSchema": EkispertStationInput.model_json_schema(),
         "annotations": ANN,
     },
