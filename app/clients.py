@@ -1106,7 +1106,7 @@ def ekispert_station(
     params = {
         "key": api_key,
         "limit": limit,
-        "offset": offset,
+        "offset": offset + 1,
         "gcs": "wgs84",
     }
     if name is not None:

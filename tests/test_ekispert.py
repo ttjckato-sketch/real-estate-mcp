@@ -81,6 +81,7 @@ def test_ekispert_station_name_only_excludes_empty_optional_params(monkeypatch: 
     params = captured["params"]
     assert params["key"] == "dummy-key"
     assert params["name"] == "福山"
+    assert params["offset"] == 1
     assert params["gcs"] == "wgs84"
     assert "code" not in params
     assert "prefectureCode" not in params
