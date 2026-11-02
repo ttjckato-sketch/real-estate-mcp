@@ -43,8 +43,8 @@ SERVER_INFO = {"name": "real-estate-mcp", "version": "4.0.0"}
 INSTRUCTIONS = (
     "Read-only Japanese real-estate research connector. It uses the MLIT Real Estate Information Library, "
     "NTA Corporate Number Web-API Ver.4, authenticated Hiroshima DoboX data, e-Stat, Japan Post postal/digital-address API, "
-    "G空間情報センター, Yahoo! JAPAN YOLP, e-Gov Law API V2, J-SHIS, PLATEAU, GSI, and the 官公需情報ポータル. "
-    "The last five are public APIs and do not require credentials. Use health to verify all twelve live connections; use "
+    "G空間情報センター, Yahoo! JAPAN YOLP, e-Gov Law API V2, J-SHIS, PLATEAU, GSI, 官公需情報ポータル, and Ekispert. "
+    "Use health to verify all thirteen live connections; use "
     "real_estate_research for a coordinated read-only investigation (官公需 is intentionally separate)."
 )
 
@@ -182,6 +182,8 @@ async def admin_configure(request: Request):
         "DOBOX_DETAIL_METHOD",
         "ESTAT_APP_ID",
         "ESTAT_BASE_URL",
+        "EKISPERT_API_KEY",
+        "EKISPERT_BASE_URL",
         "JAPANPOST_CLIENT_ID",
         "JAPANPOST_CLIENT_SECRET",
         "JAPANPOST_API_BASE",

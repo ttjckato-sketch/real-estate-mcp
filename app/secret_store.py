@@ -47,6 +47,8 @@ STORE_KEYS = frozenset(
         "DOBOX_DETAIL_METHOD",
         "ESTAT_APP_ID",
         "ESTAT_BASE_URL",
+        "EKISPERT_API_KEY",
+        "EKISPERT_BASE_URL",
         "JAPANPOST_CLIENT_ID",
         "JAPANPOST_CLIENT_SECRET",
         "JAPANPOST_API_BASE",

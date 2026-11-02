@@ -18,6 +18,7 @@ from .config import (
     DEFAULT_DOBOX_TOKEN_URL,
     DEFAULT_EGOV_BASE,
     DEFAULT_ESTAT_BASE,
+    DEFAULT_EKISPERT_BASE,
     DEFAULT_GSPACE_API_BASE,
     DEFAULT_GSI_ELEVATION_BASE,
     DEFAULT_GSI_SURVEY_BASE,
@@ -1076,6 +1077,92 @@ def _yahoo_request(path: str, params: dict[str, Any]) -> dict[str, Any]:
     if value.get("Error") or value.get("error"):
         raise UpstreamError("yahoo", 200, "Yahoo! API returned an error")
     return value
+
+
+# ---------------------------------------------------------------------------
+# Ekispert
+# ---------------------------------------------------------------------------
+
+
+def _ekispert_error(value: Any) -> None:
+    root = value.get("ResultSet") if isinstance(value, dict) and isinstance(value.get("ResultSet"), dict) else value
+    error = root.get("Error") if isinstance(root, dict) else None
+    if error:
+        raise UpstreamError("ekispert", 200, "Ekispert API returned an error")
+
+
+def ekispert_station(
+    name: str | None = None,
+    code: str | None = None,
+    prefecture_code: str | None = None,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, Any]:
+    api_key = get("EKISPERT_API_KEY")
+    if not api_key:
+        raise UpstreamError("ekispert", None, "EKISPERT_API_KEY is not configured")
+    base = _validate_endpoint(get("EKISPERT_BASE_URL", DEFAULT_EKISPERT_BASE), "ekispert")
+    payload = _request_json(
+        "ekispert",
+        "GET",
+        f"{base}/v1/json/station",
+        params={
+            "key": api_key,
+            "name": name,
+            "code": code,
+            "prefectureCode": prefecture_code,
+            "limit": limit,
+            "offset": offset,
+            "gcs": "wgs84",
+        },
+        headers={"Accept": "application/json", "User-Agent": "real-estate-mcp/4.0"},
+    )
+    _ekispert_error(payload)
+    result_set = payload.get("ResultSet") if isinstance(payload, dict) else None
+    points = result_set.get("Point") if isinstance(result_set, dict) else None
+    if isinstance(points, dict):
+        points = [points]
+    if not isinstance(points, list):
+        points = []
+    stations: list[dict[str, Any]] = []
+    for point in points:
+        if not isinstance(point, dict):
+            continue
+        station = point.get("Station") if isinstance(point.get("Station"), dict) else {}
+        prefecture = point.get("Prefecture") if isinstance(point.get("Prefecture"), dict) else {}
+        geo_point = point.get("GeoPoint") if isinstance(point.get("GeoPoint"), dict) else {}
+        lines = point.get("Line")
+        if isinstance(lines, dict):
+            lines = [lines]
+        if not isinstance(lines, list):
+            lines = []
+        latitude = geo_point.get("lati_d")
+        longitude = geo_point.get("longi_d")
+        try:
+            latitude = float(latitude) if latitude is not None else None
+            longitude = float(longitude) if longitude is not None else None
+        except (TypeError, ValueError):
+            latitude = None
+            longitude = None
+        stations.append({
+            "code": station.get("code"),
+            "name": station.get("Name"),
+            "yomi": station.get("Yomi"),
+            "type": station.get("Type"),
+            "prefecture_code": prefecture.get("code"),
+            "prefecture_name": prefecture.get("Name"),
+            "lat": latitude,
+            "lon": longitude,
+            "lines": [line.get("Name") for line in lines if isinstance(line, dict) and line.get("Name") is not None],
+        })
+    return {
+        "status": "ok",
+        "count": len(stations),
+        "offset": offset,
+        "limit": limit,
+        "stations": stations,
+    }
 
 
 def _yahoo_normalize(value: dict[str, Any]) -> dict[str, Any]:

@@ -27,6 +27,7 @@ SECRET_NAMES = frozenset(
         "DOBOX_WEB_PASSWORD",
         "DOBOX_ACCESS_TOKEN",
         "ESTAT_APP_ID",
+        "EKISPERT_API_KEY",
         "JAPANPOST_CLIENT_ID",
         "JAPANPOST_CLIENT_SECRET",
         "GSPACE_API_TOKEN",

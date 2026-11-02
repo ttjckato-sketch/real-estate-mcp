@@ -16,6 +16,7 @@ ChatGPTから直接利用できる、読み取り専用のRemote MCPサーバー
 - PLATEAU API（公開API・試験提供）
 - 国土地理院 API（公開API）
 - 官公需情報ポータル検索API（公開API）
+- 駅すぱあとWebサービス
 
 ## 公開MCP
 
@@ -25,11 +26,11 @@ Railway Productionで公開しています。
 https://real-estate-mcp-production-791d.up.railway.app/mcp
 ```
 
-`/mcp` はStreamable HTTPのJSON-RPC POSTエンドポイント、`/healthz` は高速な設定確認です。`health` MCPツールは12プロバイダーへ小さな本番読み取りリクエストを実行し、12件すべてが設定済みかつデータを返した場合だけ `all_ok: true` を返します。公開5 APIは認証情報なしで構成済みとして検証されます。
+`/mcp` はStreamable HTTPのJSON-RPC POSTエンドポイント、`/healthz` は高速な設定確認です。`health` MCPツールは13プロバイダーへ小さな本番読み取りリクエストを実行し、13件すべてが設定済みかつデータを返した場合だけ `all_ok: true` を返します。公開5 APIは認証情報なしで構成済みとして検証されます。
 
 ## Railway Secret Variables
 
-RailwayのProduction Variablesへ、次の11項目をSecretとして登録します。値はソース、Git、ZIP、README、ログ、MCPレスポンスへ置きません。
+RailwayのProduction Variablesへ、次の12項目をSecretとして登録します。値はソース、Git、ZIP、README、ログ、MCPレスポンスへ置きません。
 
 ```text
 MLIT_API_KEY
@@ -43,6 +44,7 @@ JAPANPOST_CLIENT_ID
 JAPANPOST_CLIENT_SECRET
 GSPACE_API_TOKEN
 YAHOO_CLIENT_ID
+EKISPERT_API_KEY
 ```
 
 `REINFOLIB_API_KEY` と `NTA_APP_ID` は旧版との互換エイリアスとしても受け付けます。実行時は新しい `MLIT_API_KEY` / `NTA_APPLICATION_ID` を優先します。
@@ -51,7 +53,7 @@ YAHOO_CLIENT_ID
 
 ## MCPツール
 
-既存8ツールは名前と互換性を維持し、e-Stat以降の21ツール、不動産情報ライブラリ拡張4ツール、法務省地図・国土数値情報拡張3ツールを追加しています（合計36ツール）。
+既存8ツールは名前と互換性を維持し、e-Stat以降の21ツール、不動産情報ライブラリ拡張4ツール、法務省地図・国土数値情報拡張3ツール、駅すぱあと1ツールを追加しています（合計37ツール）。
 
 1. `health`
 2. `reinfolib_municipalities`
@@ -89,6 +91,7 @@ YAHOO_CLIENT_ID
 34. `moj_parcel_datasets`
 35. `ksj_datasets`
 36. `ksj_download_links`
+37. `ekispert_station`
 
 e-Statの検索・データ応答、CKANメタデータ、外部API応答は上限を設けて要約し、巨大なレスポンスをMCPへそのまま返しません。`real_estate_research` は `reinfolib`、`nta`、`dobox`、`estat`、`japanpost`、`gspace`、`yahoo`、`jshis`、`plateau`、`gsi` を任意入力で実行し、各サービスの `ok` / `error` / `skipped` / `not_applicable` を分離します。官公需は物件調査とは性質が異なるため統合していません。
 

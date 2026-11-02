@@ -23,6 +23,7 @@ DEFAULT_PLATEAU_GRAPHQL = "https://api.plateauview.mlit.go.jp/datacatalog/graphq
 DEFAULT_GSI_ELEVATION_BASE = "https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php"
 DEFAULT_GSI_SURVEY_BASE = "https://vldb.gsi.go.jp/sokuchi/surveycalc/surveycalc"
 DEFAULT_KKJ_BASE = "https://www.kkj.go.jp/api"
+DEFAULT_EKISPERT_BASE = "https://api.ekispert.jp"
 
 
 SECRET_ALIASES = {
@@ -55,11 +56,11 @@ def _configured_secret(name: str) -> bool:
 
 
 def configured_all() -> dict[str, bool]:
-    """Return all twelve production-provider configuration states.
+    """Return all thirteen production-provider configuration states.
 
     ``configured`` intentionally retains the original three-key shape for
     callers of the first package version.  The MCP health tool uses this
-    twelve-provider view for its strict all_ok calculation.
+    thirteen-provider view for its strict all_ok calculation.
     """
     status = configuration_status()
     return {
@@ -75,6 +76,7 @@ def configured_all() -> dict[str, bool]:
         "plateau": bool(status["plateau"].get("configured")),
         "gsi": bool(status["gsi"].get("configured")),
         "kkj": bool(status["kkj"].get("configured")),
+        "ekispert": bool(status["ekispert"].get("configured")),
     }
 
 
@@ -135,6 +137,7 @@ def configuration_status() -> dict[str, dict[str, Any]]:
         "configured": True,
         "missing": [],
     }
+    ekispert_missing = _missing(["EKISPERT_API_KEY"])
     return {
         "reinfolib": {
             "configured": not reinfolib_missing,
@@ -189,6 +192,11 @@ def configuration_status() -> dict[str, dict[str, Any]]:
         "kkj": {
             **public,
             "base_url": public_endpoint(get("KKJ_BASE_URL", DEFAULT_KKJ_BASE)),
+        },
+        "ekispert": {
+            "configured": not ekispert_missing,
+            "missing": ekispert_missing,
+            "base_url": public_endpoint(get("EKISPERT_BASE_URL", DEFAULT_EKISPERT_BASE)),
         },
     }
 

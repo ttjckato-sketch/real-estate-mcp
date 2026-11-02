@@ -35,6 +35,7 @@ from .clients import (
     yahoo_geocode,
     yahoo_local_search,
     yahoo_reverse_geocode,
+    ekispert_station,
 )
 from .config import configured, configured_all, configuration_status
 from .security import safe_error
@@ -436,6 +437,19 @@ class KsjDownloadLinksInput(ToolInput):
     year: int | None = Field(default=None, description="Optional four-digit year.", ge=1000, le=9999)
 
 
+class EkispertStationInput(ToolInput):
+    name: str | None = Field(default=None, description="Station name for partial match.", min_length=1, max_length=100)
+    code: str | None = Field(default=None, description="Ekispert station code.", min_length=1, max_length=20)
+    prefecture_code: str | None = Field(default=None, description="Optional two-digit prefecture code.", pattern=r"^[0-9]{2}$")
+    limit: int = Field(default=20, description="Maximum number of stations.", ge=1, le=100)
+
+    @model_validator(mode="after")
+    def require_station_selector(self) -> "EkispertStationInput":
+        if not (self.name or self.code):
+            raise ValueError("name or code is required")
+        return self
+
+
 ANN = {
     "readOnlyHint": True,
     "destructiveHint": False,
@@ -448,7 +462,7 @@ TOOLS = [
     {
         "name": "health",
         "title": "API connection health",
-        "description": "Check configuration and make small live read-only requests to all twelve production data providers. all_ok is true only when all twelve providers are configured and return live data.",
+        "description": "Check configuration and make small live read-only requests to all thirteen production data providers. all_ok is true only when all thirteen providers are configured and return live data.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "annotations": ANN,
     },
@@ -971,6 +985,13 @@ TOOLS = [
         "inputSchema": KsjDownloadLinksInput.model_json_schema(),
         "annotations": ANN,
     },
+    {
+        "name": "ekispert_station",
+        "title": "Ekispert station search",
+        "description": "Search Ekispert stations by station name or station code, optionally filtered by prefecture, with WGS84 coordinates and line names.",
+        "inputSchema": EkispertStationInput.model_json_schema(),
+        "annotations": ANN,
+    },
 ]
 
 
@@ -1011,6 +1032,7 @@ INPUT_MODELS: dict[str, Type[ToolInput]] = {
     "moj_parcel_datasets": MojParcelDatasetsInput,
     "ksj_datasets": KsjDatasetsInput,
     "ksj_download_links": KsjDownloadLinksInput,
+    "ekispert_station": EkispertStationInput,
 }
 
 
@@ -1106,6 +1128,7 @@ def _health() -> dict[str, Any]:
         "plateau": lambda: plateau_city_info("34207"),
         "gsi": lambda: gsi_elevation(34.3853, 132.4596),
         "kkj": lambda: kkj_search_procurements(keyword="測量", prefecture_code="34", limit=1),
+        "ekispert": lambda: ekispert_station("東京", limit=1),
     }
     cfg_names = {
         "reinfolib": "reinfolib",
@@ -1120,6 +1143,7 @@ def _health() -> dict[str, Any]:
         "plateau": "plateau",
         "gsi": "gsi",
         "kkj": "kkj",
+        "ekispert": "ekispert",
     }
     for service, func in checks.items():
         info = cfg[cfg_names[service]]
@@ -1149,7 +1173,7 @@ def _health() -> dict[str, Any]:
         "nta_houjin": status["providers"]["nta"],
         "hiroshima_dobox": status["providers"]["dobox"],
     }
-    status["all_ok"] = len(status["providers"]) == 12 and all(
+    status["all_ok"] = len(status["providers"]) == 13 and all(
         item.get("ok") is True for item in status["providers"].values()
     )
     return status
@@ -1588,4 +1612,8 @@ def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         item = value
         assert isinstance(item, KsjDownloadLinksInput)
         return ksj_download_links(item.code, item.pref_code, item.year)
+    if name == "ekispert_station":
+        item = value
+        assert isinstance(item, EkispertStationInput)
+        return ekispert_station(item.name, item.code, item.prefecture_code, limit=item.limit)
     raise KeyError(name)

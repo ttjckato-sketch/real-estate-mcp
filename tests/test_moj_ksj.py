@@ -176,6 +176,6 @@ def test_ksj_unknown_code_and_empty_datalist(monkeypatch: pytest.MonkeyPatch) ->
         call_tool("ksj_download_links", {"code": "N03"})
 
 
-def test_tool_definitions_total_36() -> None:
-    assert len(TOOLS) == 36
-    assert len(INPUT_MODELS) == 36
+def test_tool_definitions_total_37() -> None:
+    assert len(TOOLS) == 37
+    assert len(INPUT_MODELS) == 37
