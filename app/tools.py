@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any, Callable, Literal, Type
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -462,7 +463,7 @@ TOOLS = [
     {
         "name": "health",
         "title": "API connection health",
-        "description": "Check configuration and make small live read-only requests to all thirteen production data providers. all_ok is true only when all thirteen providers are configured and return live data.",
+        "description": "Check configuration and make small live read-only requests to all thirteen production data providers. all_ok is true only when the twelve non-e-Stat providers are configured and return live data; e-Stat is reported separately as estat_status and can be slow.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "annotations": ANN,
     },
@@ -1105,7 +1106,15 @@ def _tile_response(endpoint: str, dataset_name: str, value: Any) -> dict[str, An
     }
 
 
+HEALTH_ESTAT_NORMAL_SECONDS = 10.0
+HEALTH_ESTAT_EXTENDED_SECONDS = 20.0
+
+
 def _health() -> dict[str, Any]:
+    # e-Stat is probed once with a longer frame than the other providers so a
+    # slow upstream cannot flip all_ok.  Responses that arrive within the
+    # normal frame are "ok"; responses that only arrive in the extended frame
+    # are "slow"; no response in the extended frame is "timeout".
     cfg = configuration_status()
     status: dict[str, Any] = {
         "configured": configured_all(),
@@ -1113,13 +1122,13 @@ def _health() -> dict[str, Any]:
         "providers": {},
         # ``live`` retains the original provider names for existing clients.
         "live": {},
+        "estat_status": "timeout",
         "all_ok": False,
     }
     checks: dict[str, Callable[[], Any]] = {
         "reinfolib": lambda: reinfolib("XIT002", {"area": "34", "language": "ja"}),
         "nta": lambda: nta("name", {"name": "国税庁", "address": "13", "mode": 1, "change": 0, "close": 1}),
         "dobox": lambda: dobox_search({"keyword": "福山市", "limit": 1}),
-        "estat": lambda: estat_search_stats("人口", limit=1),
         "japanpost": lambda: japanpost_postal_lookup("7300001", limit=1),
         "gspace": lambda: gspace_search_datasets("不動産", rows=1),
         "yahoo": lambda: yahoo_geocode("広島県福山市"),
@@ -1168,13 +1177,47 @@ def _health() -> dict[str, Any]:
                 "reason": "request_failed",
                 "error": safe_error(exc),
             }
+    estat_info = cfg[cfg_names["estat"]]
+    if not estat_info.get("configured"):
+        status["providers"]["estat"] = {
+            "ok": False,
+            "reason": "not_configured",
+            "missing": estat_info.get("missing", []),
+            "estat_status": "timeout",
+        }
+    else:
+        started = time.monotonic()
+        try:
+            value = estat_search_stats(
+                "人口", limit=1, timeout=HEALTH_ESTAT_EXTENDED_SECONDS
+            )
+            elapsed = time.monotonic() - started
+            estat_status = "ok" if elapsed <= HEALTH_ESTAT_NORMAL_SECONDS else "slow"
+            ok = _live_ok(value)
+            status["estat_status"] = estat_status
+            status["providers"]["estat"] = {
+                "ok": ok,
+                "reason": "live_response_received" if ok else "empty_live_response",
+                "summary": _result_summary(value),
+                "estat_status": estat_status,
+            }
+        except Exception as exc:
+            status["estat_status"] = "timeout"
+            status["providers"]["estat"] = {
+                "ok": False,
+                "reason": "request_failed",
+                "error": safe_error(exc),
+                "estat_status": "timeout",
+            }
     status["live"] = {
         "reinfolib": status["providers"]["reinfolib"],
         "nta_houjin": status["providers"]["nta"],
         "hiroshima_dobox": status["providers"]["dobox"],
     }
     status["all_ok"] = len(status["providers"]) == 13 and all(
-        item.get("ok") is True for item in status["providers"].values()
+        item.get("ok") is True
+        for service, item in status["providers"].items()
+        if service != "estat"
     )
     return status
 

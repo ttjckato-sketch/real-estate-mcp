@@ -87,9 +87,10 @@ def _request_json(
     headers: dict[str, str] | None = None,
     data: Any = None,
     json_body: Any = None,
+    timeout: float | httpx.Timeout | None = None,
 ) -> Any:
     try:
-        with httpx.Client(timeout=TIMEOUT, follow_redirects=True) as client:
+        with httpx.Client(timeout=timeout if timeout is not None else TIMEOUT, follow_redirects=True) as client:
             if hasattr(client, "request"):
                 response = client.request(
                     method,
@@ -474,6 +475,7 @@ def estat_search_stats(
     limit: int = 10,
     start_position: int = 1,
     lang: str = "J",
+    timeout: float | None = None,
 ) -> dict[str, Any]:
     app_id = get("ESTAT_APP_ID")
     if not app_id:
@@ -491,6 +493,7 @@ def estat_search_stats(
             "lang": lang,
         },
         headers={"Accept": "application/json", "User-Agent": "real-estate-mcp/3.0"},
+        timeout=timeout,
     )
     root = _estat_root(payload, "GET_STATS_LIST")
     tables = _dict_value(_dict_value(root, "DATALIST_INF"), "TABLE_INF")
