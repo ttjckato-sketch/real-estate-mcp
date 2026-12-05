@@ -1107,7 +1107,7 @@ def _tile_response(endpoint: str, dataset_name: str, value: Any) -> dict[str, An
 
 
 HEALTH_ESTAT_NORMAL_SECONDS = 10.0
-HEALTH_ESTAT_EXTENDED_SECONDS = 20.0
+HEALTH_ESTAT_EXTENDED_SECONDS = 30.0
 
 
 def _health() -> dict[str, Any]:

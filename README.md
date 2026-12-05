@@ -20,13 +20,15 @@ ChatGPTから直接利用できる、読み取り専用のRemote MCPサーバー
 
 ## 公開MCP
 
-Railway Productionで公開しています。
+Vercel Productionで公開しています。
 
 ```text
-https://real-estate-mcp-production-791d.up.railway.app/mcp
+https://real-estate-mcp-five.vercel.app/mcp
 ```
 
-`/mcp` はStreamable HTTPのJSON-RPC POSTエンドポイント、`/healthz` は高速な設定確認です。`health` MCPツールは13プロバイダーへ小さな本番読み取りリクエストを実行し、13件すべてが設定済みかつデータを返した場合だけ `all_ok: true` を返します。公開5 APIは認証情報なしで構成済みとして検証されます。
+`/mcp` はStreamable HTTPのJSON-RPC POSTエンドポイント、`/healthz` は設定確認専用です（外部プロバイダーへの実呼び出しはせず、設定の有無だけを高速に返します）。`health` MCPツールは13プロバイダーへ小さな本番読み取りリクエストを実行し、13件すべてが設定済みかつデータを返した場合だけ `all_ok: true` を返します。公開5 APIは認証情報なしで構成済みとして検証されます。
+
+過去にはRailway Production（`real-estate-mcp-production-791d.up.railway.app`）で公開していましたが、現行の本番は上記Vercel URLです。
 
 ## Railway Secret Variables
 
