@@ -18,17 +18,52 @@ ChatGPTから直接利用できる、読み取り専用のRemote MCPサーバー
 - 官公需情報ポータル検索API（公開API）
 - 駅すぱあとWebサービス
 
-## 公開MCP
+## 公開MCP（現行）
 
-Vercel Productionで公開しています。
+本番（Vercel Production）:
 
 ```text
 https://real-estate-mcp-five.vercel.app/mcp
 ```
 
-`/mcp` はStreamable HTTPのJSON-RPC POSTエンドポイント、`/healthz` は設定確認専用です（外部プロバイダーへの実呼び出しはせず、設定の有無だけを高速に返します）。`health` MCPツールは13プロバイダーへ小さな本番読み取りリクエストを実行し、13件すべてが設定済みかつデータを返した場合だけ `all_ok: true` を返します。公開5 APIは認証情報なしで構成済みとして検証されます。
+- **MCPエンドポイント（Streamable HTTP / JSON-RPC POST）**: `https://real-estate-mcp-five.vercel.app/mcp`
+- **ヘルスチェック（設定確認専用）**: `https://real-estate-mcp-five.vercel.app/healthz`  
+  外部プロバイダーへの実呼び出しは行わず、設定の有無だけを高速に返します（本番の `/healthz` は `ok` と各プロバイダーの `configured` を返します）。
 
-過去にはRailway Production（`real-estate-mcp-production-791d.up.railway.app`）で公開していましたが、現行の本番は上記Vercel URLです。
+過去には Railway Production（`real-estate-mcp-production-791d.up.railway.app`）で公開していましたが、**現行の本番は上記 Vercel URL**です。
+
+## 使い方（接続・つなぎ方）
+
+- **認証なし**で利用できます（本番は公開MCPとして動作します）。
+- **ChatGPT（自作アプリ「不動産API」経由）での使い方（現行の実態）**:
+  1. ChatGPT の Developer Mode / アプリ設定で、カスタムアプリ（例: **「不動産API」**）の MCP URL に `https://real-estate-mcp-five.vercel.app/mcp` を登録します。
+  2. ツール一覧を更新・再スキャンします。
+  3. チャットでそのアプリ（「不動産API」）を選択し、`health` ツールを実行して接続確認します。
+- その他の MCP クライアント（Streamable HTTP に対応するもの）でも、MCP URL に `https://real-estate-mcp-five.vercel.app/mcp` を指定すれば接続できます（認証ヘッダー不要）。
+
+## ツールの例（本番 tools/list の実在名 / 13プロバイダ・37ツール）
+
+本番の `tools/list`（2026-12-08 時点の実測）では **37ツール** が公開されています（**13プロバイダ**構成）。代表例:
+
+- `health`（13プロバイダの本番読み取りで疎通確認）
+- `real_estate_research`（統合リサーチ。`reinfolib`/`nta`/`dobox`/`estat`/`japanpost`/`gspace`/`yahoo`/`jshis`/`plateau`/`gsi` などを任意入力で実行し、各サービスの `ok` / `error` / `skipped` / `not_applicable` を分離）
+- 例: `reinfolib_municipalities` / `reinfolib_transactions` / `nta_search_name` / `nta_lookup_numbers` / `dobox_search_datasets` / `dobox_get_dataset`
+- 例: `estat_search_stats` / `estat_get_stats` / `japanpost_postal_lookup` / `japanpost_address_search`
+- 例: `gspace_search_datasets` / `gspace_get_dataset` / `gspace_get_resource` / `yahoo_geocode` / `yahoo_reverse_geocode` / `yahoo_local_search`
+- 例: `egov_law_search` / `egov_law_get` / `egov_law_revisions` / `jshis_hazard` / `jshis_ground_info` / `plateau_search` / `plateau_city_info`
+- 例: `gsi_elevation` / `gsi_distance` / `gsi_coordinate_convert` / `kkj_search_procurements`
+- 例: `reinfolib_appraisal_reports` / `reinfolib_price_points` / `reinfolib_land_price_points` / `reinfolib_tile_data`
+- 例: `moj_parcel_datasets` / `ksj_datasets` / `ksj_download_links` / `ekispert_station`
+
+全37ツールの正式名・引数は `tools/list` を参照してください（READMEの一覧節「MCPツール」も参照）。
+
+## health の見方（`health` ツール）
+
+`health` は 13プロバイダへ小さな本番読み取りリクエストを実行します。結果の見方（現行の実装に合わせた要点）:
+
+- `estat_status` は **`ok` / `slow` / `timeout` の3値**です。
+- **e-Stat が `timeout` でも `all_ok` が `true` になることがあります**（2026-12-04 の対策）。`all_ok` は「e-Stat 以外の 12 プロバイダが設定済みかつライブデータ取得できたこと」を基準にした総合判定であり、e-Stat は `estat_status` として別途報告されます。
+- `providers` に各プロバイダの状態、`configured`（/healthz 相当の設定有無の要約）を確認できます。公開5 API など認証情報なしで利用できるものは、設定済みとして検証される場合があります。
 
 ## Railway Secret Variables
 
